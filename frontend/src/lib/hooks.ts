@@ -47,7 +47,7 @@ export function useLocalPref<T>(key: string, initial: T): [T, (v: T) => void] {
  * any pan iOS makes is scrolled back to the top. `onResize` runs after a resize so the caller can
  * bring the caret back into view inside the smaller shell.
  */
-export function useVisualViewportShell(ref: RefObject<HTMLElement>, enabled: boolean, onResize?: () => void) {
+export function useVisualViewportShell(ref: RefObject<HTMLElement | null>, enabled: boolean, onResize?: () => void) {
   const resized = useRef(onResize);
   resized.current = onResize;
   useEffect(() => {
