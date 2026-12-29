@@ -346,13 +346,12 @@ type UserSummary struct {
 // HasSecondFactor reports whether the user has TOTP or at least one passkey.
 func (u *UserSummary) HasSecondFactor() bool { return u.TOTPEnabled() || u.PasskeyCount > 0 }
 
-// textStorageExpr is what an account's storage limit measures: entries and settings. Photos
-// can no longer be uploaded, so the ones already stored don't count against it.
+// textStorageExpr is entries and settings as ciphertext.
 const textStorageExpr = `(
 	COALESCE((SELECT SUM(LENGTH(header_ct) + LENGTH(body_ct) + LENGTH(header_nonce) + LENGTH(body_nonce)) FROM entries e WHERE e.user_id = u.id), 0) +
 	COALESCE((SELECT LENGTH(ct) + LENGTH(nonce) FROM settings st WHERE st.user_id = u.id), 0))`
 
-// storageExpr is everything an account stores, photos included (the admin view).
+// storageExpr is everything an account stores, photos included.
 const storageExpr = `(
 	COALESCE((SELECT SUM(size) FROM blobs b WHERE b.user_id = u.id), 0) + ` + textStorageExpr + `)`
 

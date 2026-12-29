@@ -241,8 +241,8 @@ Admins who have no second factor yet get a full session but only the "any status
   On create and update `header.ct` may be at most 64 KiB (413 `header_too_large`; a real header is under 1 KB); the
   body is bounded by the 1 MB JSON limit.
 - `DELETE /api/entries/{id}` (also deletes its blobs)
-- `POST /api/blobs` → always **410** `photos_unsupported`. Kagimo stores text only; photos stored before uploads
-  stopped can still be read and deleted, and the client no longer uploads any (ones only on a device stay there).
+- `POST /api/blobs?id=<uuid>&entryId=<uuid?>&nonce=<b64url>` (raw ciphertext body, ≤ 15 MB) → `{id, size}`;
+  409 `blob_exists` if the id exists, 402 `storage_full` / 413 `storage_limit` if over the storage limit.
 - `GET /api/blobs/{id}` → raw bytes, header `X-Blob-Nonce: <b64>`, `Cache-Control: private, max-age=31536000, immutable`
 - `DELETE /api/blobs/{id}`
 - `GET /api/settings` → `{nonce, ct}` or 204 · `PUT /api/settings {nonce, ct}`

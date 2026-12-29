@@ -124,17 +124,33 @@ func TestBlobs(t *testing.T) {
 	data := make([]byte, 5000)
 	rand.Read(data)
 	blobID := newUUID()
-	nonce := seedBlob(t, env, "alice", blobID, entryID, data)
+	nonce := make([]byte, 12)
+	rand.Read(nonce)
+	nonceQ := base64.RawURLEncoding.EncodeToString(nonce)
+	uploadPath := "/api/blobs?id=" + blobID + "&entryId=" + entryID + "&nonce=" + nonceQ
 
-	// New photos are refused outright, whatever the request looks like.
-	for _, path := range []string{
-		"/api/blobs?id=" + newUUID() + "&entryId=" + entryID + "&nonce=" + base64.RawURLEncoding.EncodeToString(nonce),
-		"/api/blobs?id=" + blobID + "&nonce=" + base64.RawURLEncoding.EncodeToString(nonce),
-		"/api/blobs",
-	} {
-		if r := a.c.raw("POST", path, bytes.NewReader(data), "application/octet-stream"); r.status != http.StatusGone || r.errCode() != "photos_unsupported" {
-			t.Fatalf("upload %s: %d %s", path, r.status, r.body)
-		}
+	// Invalid requests are rejected.
+	if r := a.c.raw("POST", "/api/blobs?id=not-a-uuid&nonce="+nonceQ, bytes.NewReader(data), "application/octet-stream"); r.status != 400 {
+		t.Fatalf("bad id: %d %s", r.status, r.body)
+	}
+	if r := a.c.raw("POST", "/api/blobs?id="+blobID+"&nonce=short", bytes.NewReader(data), "application/octet-stream"); r.status != 400 {
+		t.Fatalf("bad nonce: %d %s", r.status, r.body)
+	}
+	if r := a.c.raw("POST", uploadPath, bytes.NewReader(nil), "application/octet-stream"); r.status != 400 {
+		t.Fatalf("empty body: %d %s", r.status, r.body)
+	}
+
+	// Upload succeeds and duplicate id is rejected.
+	up := a.c.raw("POST", uploadPath, bytes.NewReader(data), "application/octet-stream")
+	if up.status != 200 {
+		t.Fatalf("upload: %d %s", up.status, up.body)
+	}
+	got := up.json(t)
+	if got["id"] != blobID || got["size"] != float64(len(data)) {
+		t.Fatalf("upload response: %v", got)
+	}
+	if r := a.c.raw("POST", uploadPath, bytes.NewReader(data), "application/octet-stream"); r.status != http.StatusConflict || r.errCode() != "blob_exists" {
+		t.Fatalf("duplicate upload: %d %s", r.status, r.body)
 	}
 
 	g := a.c.raw("GET", "/api/blobs/"+blobID, nil, "")
@@ -221,8 +237,8 @@ func TestCrossUserIsolation(t *testing.T) {
 	// Bob can't read, delete or overwrite alice's photo.
 	bob.c.mustStatus(404, "GET", "/api/blobs/"+blobID, nil)
 	bob.c.mustStatus(404, "DELETE", "/api/blobs/"+blobID, nil)
-	if r := bob.c.raw("POST", "/api/blobs?id="+blobID+"&entryId="+entryID+"&nonce=AAAAAAAAAAAAAAAA", bytes.NewReader(make([]byte, 64)), "application/octet-stream"); r.status != http.StatusGone {
-		t.Fatalf("blob overwrite: %d", r.status)
+	if r := bob.c.raw("POST", "/api/blobs?id="+blobID+"&entryId="+entryID+"&nonce=AAAAAAAAAAAAAAAA", bytes.NewReader(make([]byte, 64)), "application/octet-stream"); r.status != http.StatusConflict || r.errCode() != "blob_exists" {
+		t.Fatalf("blob overwrite: %d %s", r.status, r.body)
 	}
 	// Alice's data is intact.
 	alice.c.mustStatus(200, "GET", "/api/entries/"+entryID, nil)

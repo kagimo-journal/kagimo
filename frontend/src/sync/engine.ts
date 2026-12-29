@@ -478,8 +478,22 @@ async function push(v: VaultRecord, cursor: number): Promise<{ full: string | nu
     if (!retry) break;
   }
 
-  // 3. images: no longer uploaded (the server stores text only). Photos already on the server
-  // still sync down; ones that only ever lived on this device stay here.
+  // 3. images
+  for (const m of await listBlobMeta(v.id)) {
+    if (m.synced) continue;
+    const b = await getBlob(v.id, m.id);
+    if (!b || !b.ct || !b.nonce) continue;
+    await send(async () => {
+      try {
+        await blobApi.upload(b.id, b.entryId, b.nonce!, b.ct!);
+      } catch (e) {
+        if (!isApiError(e, 'blob_exists')) throw e;
+      }
+      chain.note(undefined);
+      const cur = await getBlob(v.id, b.id);
+      if (cur && !cur.synced) await putBlob({ ...cur, synced: true });
+    });
+  }
 
   // 4. settings
   const s = await getSettingsRecord(v.id);
@@ -580,9 +594,10 @@ async function countPending() {
   const v = currentVault();
   if (!v) return setState({ pending: 0, conflicts: 0 });
   try {
-    const [entries, outbox, settings] = await Promise.all([listEntries(v.id), listOutbox(v.id), getSettingsRecord(v.id)]);
+    const [entries, blobs, outbox, settings] = await Promise.all([listEntries(v.id), listBlobMeta(v.id), listOutbox(v.id), getSettingsRecord(v.id)]);
     const conflicts = entries.filter((e) => e.conflict).length;
-    const pending = entries.filter((e) => e.dirty).length + outbox.length + (settings?.dirty ? 1 : 0);
+    const unsyncedBlobs = blobs.filter((b) => !b.synced).length;
+    const pending = entries.filter((e) => e.dirty).length + unsyncedBlobs + outbox.length + (settings?.dirty ? 1 : 0);
     if (conflicts !== state.conflicts || pending !== state.pending) setState({ conflicts, pending });
   } catch {
     /* storage unavailable: leave the counts */

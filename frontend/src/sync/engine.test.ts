@@ -279,7 +279,7 @@ describe('sync engine', () => {
     await writeLocal('e1', 'Day', 'ONE', 'two');
     // The other device saves between our pull and push: the server answers 409.
     const sync = (await import('../api/endpoints')).syncChanges as unknown as ReturnType<typeof vi.fn>;
-    const original = sync.getMockImplementation()!;
+    const original = sync.getMockImplementation() as (since: number) => ReturnType<typeof import('../api/endpoints').syncChanges>;
     sync.mockImplementationOnce(async (since: number) => {
       const page = await original(since);
       await writeRemote('e1', 'Day', 'one', 'TWO');
@@ -376,12 +376,13 @@ describe('sync engine', () => {
     expect(engine.syncStatus.get().pending).toBe(0);
   });
 
-  it('never uploads images, keeps local-only ones here, and still downloads existing ones', async () => {
+  it('uploads local images and downloads remote ones', async () => {
     await writeLocal('e1', 'Pic', 'x');
     await repo.saveLocalBlob(VAULT, 'b1', 'e1', new Uint8Array(12), new Uint8Array([1, 2, 3]));
     await engine.syncNow();
-    expect(srv.blobs.has('b1')).toBe(false);
-    expect((await repo.getBlob(VAULT, 'b1'))?.ct).toEqual(new Uint8Array([1, 2, 3]));
+    expect(srv.blobs.has('b1')).toBe(true);
+    expect(srv.blobs.get('b1')?.ct).toEqual(new Uint8Array([1, 2, 3]));
+    expect((await repo.getBlob(VAULT, 'b1'))?.synced).toBe(true);
     await vi.waitFor(() => expect(engine.syncStatus.get().pending).toBe(0));
 
     srv.blobs.set('b2', { entryId: 'e1', nonce: new Uint8Array(12), ct: new Uint8Array([9]), seq: ++srv.seq });

@@ -145,10 +145,10 @@ const NoLimit int64 = -1
 // ErrQuota is returned by a write that would take the account past its storage limit.
 var ErrQuota = errors.New("storage limit reached")
 
-const userStorageSQL = `SELECT ` + textStorageExpr + ` FROM users u WHERE u.id = ?`
+const userStorageSQL = `SELECT ` + storageExpr + ` FROM users u WHERE u.id = ?`
 
 // UsageBytes is how much the user stores on the server that counts against their storage
-// limit: entries and settings, as ciphertext. Photos stored before uploads stopped don't count.
+// limit: entries, blobs and settings, as ciphertext.
 func (s *Store) UsageBytes(ctx context.Context, userID string) (int64, error) {
 	var n sql.NullInt64
 	err := s.db.QueryRowContext(ctx, userStorageSQL, userID).Scan(&n)

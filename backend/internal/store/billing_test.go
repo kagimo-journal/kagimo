@@ -101,12 +101,15 @@ func TestStorageLimit(t *testing.T) {
 	if got := usage(); got != 848 {
 		t.Fatalf("usage after refused write = %d, want 848", got)
 	}
-	// Photos (only ever stored before uploads stopped) don't count; settings do.
-	if err := s.CreateBlob(ctx, &Blob{ID: "b1", UserID: "u", Nonce: make([]byte, 12), Data: make([]byte, 200), Size: 200}, limit); err != nil {
-		t.Fatalf("blob: %v, want it not to count", err)
+	// Blobs and settings both count against the storage limit.
+	if err := s.CreateBlob(ctx, &Blob{ID: "b1", UserID: "u", Nonce: make([]byte, 12), Data: make([]byte, 200), Size: 200}, limit); err != ErrQuota {
+		t.Fatalf("blob over limit: %v, want ErrQuota", err)
 	}
-	if got := usage(); got != 848 {
-		t.Fatalf("usage with a photo = %d, want 848", got)
+	if err := s.CreateBlob(ctx, &Blob{ID: "b1", UserID: "u", Nonce: make([]byte, 12), Data: make([]byte, 100), Size: 100}, limit); err != nil {
+		t.Fatalf("blob within limit: %v", err)
+	}
+	if got := usage(); got != 948 {
+		t.Fatalf("usage with a photo = %d, want 948", got)
 	}
 	if _, err := s.PutSettings(ctx, "u", sealed(200), time.Now(), limit); err != ErrQuota {
 		t.Fatalf("settings: %v, want ErrQuota", err)

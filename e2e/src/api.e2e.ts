@@ -212,9 +212,11 @@ async function run(server: RunningServer) {
     assert.equal(stats.pending, undefined);
   });
 
-  await step('the server refuses photo uploads; bob creates an encrypted entry', async () => {
+  await step('bob uploads an encrypted photo and creates an encrypted entry', async () => {
     const up = await uploadBlob(bob, bobAcct.ck, blobId, entryId, image);
-    expectStatus(up.res, 410, 'photos_unsupported', 'blob upload');
+    expectStatus(up.res, 200, undefined, 'blob upload');
+    assert.equal(up.res.body.id, blobId);
+    assert.equal(up.res.body.size, up.ct.length);
 
     const sealed = await sealEntry(bobAcct.ck, entryId, header(TITLE, BODY_TEXT, 1), body(BODY_TEXT, blobId));
     const res = expectStatus(await bob.post('/api/entries', { id: entryId, ...sealed }), 200);
@@ -242,7 +244,7 @@ async function run(server: RunningServer) {
     const plain = await openEntry(bobAcct.ck, entryId, full);
     assert.deepEqual(plain.header, header(TITLE, BODY_TEXT, 1));
     assert.deepEqual(plain.body, body(BODY_TEXT, blobId));
-    expectStatus(await bob.get(`/api/blobs/${blobId}`), 404, 'not_found');
+    expectStatus(await bob.get(`/api/blobs/${blobId}`), 200);
   });
 
   await step('ciphertext is bound to its slot (AAD): header cannot be opened as body', async () => {

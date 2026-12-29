@@ -29,6 +29,8 @@ import { EntrySaver, type SaveStatus } from '../../editor/saver';
 import { EMPTY_DOC, type EntryBody, type EntryHeader } from '../../editor/types';
 import '../../editor/unsaved';
 import { uploads } from '../../editor/uploads';
+import { cancelImageDelete, deleteImageLater, prepareImage, sealImage, sendImage } from '../../images/blobs';
+import { isImageFile } from '../../images/process';
 import { exportEntriesZip } from '../../export/exporter';
 import type { EntryRecord } from '../../local/db';
 import { deleteLocalEntry, emitLocal, getEntry, onLocalEvent } from '../../local/repo';
@@ -215,6 +217,7 @@ function EditorView({
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const formatBar = useRef<HTMLDivElement>(null);
   const shellRef = useRef<HTMLElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const titleRef = useRef(title);
   const metaRef = useRef(meta);
@@ -312,31 +315,67 @@ function EditorView({
         autocapitalize: 'sentences',
         ...EDITABLE_PRIVACY_ATTRS,
       },
-      // Photos can't be added (only text is stored): dropped or pasted files are refused, and an
-      // image pasted from another entry is left out.
+      // Dropped or pasted image files are re-encoded (stripping metadata), encrypted and saved.
+      // An image pasted from another entry is left out (each blob belongs to one entry).
       handleDrop: (_view, event, _slice, moved) => {
         if (moved || !event.dataTransfer?.files.length) return false;
-        refusePhotosRef.current();
+        void insertImagesRef.current(Array.from(event.dataTransfer.files));
         return true;
       },
       handlePaste: (_view, event) => {
         if (!event.clipboardData?.files.length) return false;
-        refusePhotosRef.current();
+        void insertImagesRef.current(Array.from(event.clipboardData.files));
         return true;
       },
       transformPasted: (slice) => dropForeignImages(slice, (b) => ownBlobs.has(b)),
     },
     onUpdate: ({ editor: ed }) => {
-      setWords(docStats(ed.getJSON()).wordCount);
+      const doc = ed.getJSON();
+      setWords(docStats(doc).wordCount);
+      const present = new Set(collectBlobIds(doc));
+      for (const b of ownBlobs) {
+        if (present.has(b)) cancelImageDelete(b);
+        else deleteImageLater(b);
+      }
       saver.change();
     },
   });
   editorRef.current = editor;
 
-  // ---- images (existing ones only; new photos can't be added) -------------------------
-  const refusePhotos = useCallback(() => toast.show('Photos can’t be added to entries. Kagimo stores text only.'), [toast]);
-  const refusePhotosRef = useRef(refusePhotos);
-  refusePhotosRef.current = refusePhotos;
+  // ---- images --------------------------------------------------------------------------
+  const insertImages = useCallback(
+    async (files: File[]) => {
+      const ed = editorRef.current;
+      if (!ed || ed.isDestroyed) return;
+      const images = files.filter(isImageFile);
+      if (!images.length) {
+        toast.show('Only image files can be added.');
+        return;
+      }
+      for (const file of images) {
+        try {
+          const img = await prepareImage(file);
+          if (ed.isDestroyed) return;
+          ownBlobs.add(img.blobId);
+          ed.chain()
+            .focus()
+            .insertContent({
+              type: 'encryptedImage',
+              attrs: { blobId: img.blobId, alt: '', caption: '', width: img.width, height: img.height },
+            })
+            .run();
+          saver.change();
+          const sealed = await sealImage(img);
+          uploads.start(img.blobId, id, () => sendImage(id, sealed));
+        } catch (e) {
+          toast.show(`Couldn't add photo: ${errorMessage(e)}`);
+        }
+      }
+    },
+    [id, ownBlobs, saver, toast],
+  );
+  const insertImagesRef = useRef(insertImages);
+  insertImagesRef.current = insertImages;
 
   useSyncExternalStore(uploads.subscribe, uploads.version);
   const imagesFailed = uploads.failed(id);
@@ -363,7 +402,7 @@ function EditorView({
       if (!rec || ed.isDestroyed) return;
       const l = await decryptRecord(rec);
       const sel = ed.state.selection;
-      ed.commands.setContent(l.doc, false);
+      ed.commands.setContent(l.doc, { emitUpdate: false });
       const max = ed.state.doc.content.size;
       ed.commands.setTextSelection({ from: Math.min(sel.from, max), to: Math.min(sel.to, max) });
       setTitle(l.header.title);
@@ -512,12 +551,12 @@ function EditorView({
     onDragOver: (e: React.DragEvent) => {
       if (!hasFiles(e.dataTransfer)) return;
       e.preventDefault();
-      e.dataTransfer.dropEffect = 'none';
+      e.dataTransfer.dropEffect = 'copy';
     },
     onDrop: (e: React.DragEvent) => {
       if (e.defaultPrevented || !hasFiles(e.dataTransfer)) return;
       e.preventDefault();
-      refusePhotos();
+      void insertImages(Array.from(e.dataTransfer.files));
     },
   };
 
@@ -581,11 +620,23 @@ function EditorView({
           </div>
         </div>
         {mobile && editor && (
-          <MobileFormatBar editor={editor} barRef={formatBar} onLink={() => setLinkOpen(true)} />
+          <MobileFormatBar editor={editor} barRef={formatBar} onLink={() => setLinkOpen(true)} onPhoto={() => fileInputRef.current?.click()} />
         )}
       </div>
 
-      {editor && !mobile && <FormatBar editor={editor} barRef={formatBar} onLink={() => setLinkOpen(true)} />}
+      {editor && !mobile && <FormatBar editor={editor} barRef={formatBar} onLink={() => setLinkOpen(true)} onPhoto={() => fileInputRef.current?.click()} />}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        hidden
+        onChange={(e) => {
+          const files = Array.from(e.target.files ?? []);
+          e.target.value = '';
+          if (files.length) void insertImages(files);
+        }}
+      />
 
       <article ref={articleRef} className={`entry${mobile ? '' : ' with-format-bar'}`}>
         {updated && (

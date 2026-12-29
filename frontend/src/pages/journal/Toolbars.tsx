@@ -1,7 +1,7 @@
 import { posToDOMRect } from '@tiptap/core';
 import type { Editor } from '@tiptap/react';
 import { type ReactNode, type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { AlignCenterIcon, AlignLeftIcon, ChevronDownIcon, CheckIcon, HighlightIcon, LinkIcon } from '../../components/Icons';
+import { AlignCenterIcon, AlignLeftIcon, ChevronDownIcon, CheckIcon, HighlightIcon, ImageIcon, LinkIcon } from '../../components/Icons';
 import { applyBlockStyle, BLOCK_STYLES, type BlockStyle, canStyleBlocks, currentBlockStyle, isCentred } from '../../editor/formatting';
 import { ariaKeys, formatKeys, shortcut, type ShortcutId, withKeys } from '../../editor/shortcuts';
 
@@ -51,7 +51,7 @@ function Separator() {
  * Roving tabindex for a role="toolbar": one Tab stop, Left/Right/Home/End between controls,
  * Escape back to the text.
  */
-function useRovingToolbar(ref: RefObject<HTMLDivElement>, editor: Editor) {
+function useRovingToolbar(ref: RefObject<HTMLDivElement | null>, editor: Editor) {
   const current = useRef(0);
   const items = () =>
     Array.from(ref.current?.querySelectorAll<HTMLElement>('[data-tb-item]') ?? []).filter((el) => !(el as HTMLButtonElement).disabled);
@@ -94,7 +94,7 @@ function useRovingToolbar(ref: RefObject<HTMLDivElement>, editor: Editor) {
 }
 
 /** Focuses a format bar's current control (Alt+F10 from the editor). */
-export function focusToolbar(ref: RefObject<HTMLDivElement>) {
+export function focusToolbar(ref: RefObject<HTMLDivElement | null>) {
   ref.current?.querySelector<HTMLElement>('[data-tb-item][tabindex="0"]')?.focus();
 }
 
@@ -250,7 +250,7 @@ function useFadeWhileTyping(editor: Editor): [boolean, () => void] {
 }
 
 /** Slim format bar above the text (desktop). */
-export function FormatBar({ editor, barRef, onLink }: { editor: Editor; barRef: RefObject<HTMLDivElement>; onLink: () => void }) {
+export function FormatBar({ editor, barRef, onLink, onPhoto }: { editor: Editor; barRef: RefObject<HTMLDivElement | null>; onLink: () => void; onPhoto: () => void }) {
   const roving = useRovingToolbar(barRef, editor);
   const [faded, reveal] = useFadeWhileTyping(editor);
   const blocks = canStyleBlocks(editor);
@@ -288,6 +288,9 @@ export function FormatBar({ editor, barRef, onLink }: { editor: Editor; barRef: 
         <Separator />
         <FormatButton label="Link" keys="link" active={editor.isActive('link')} onClick={onLink}>
           <LinkIcon size={16} />
+        </FormatButton>
+        <FormatButton label="Add photo" onClick={onPhoto} className="add-photo">
+          <ImageIcon size={16} />
         </FormatButton>
       </div>
     </div>
@@ -388,7 +391,7 @@ export function LinkPrompt({ editor, onClose }: { editor: Editor; onClose: () =>
 }
 
 /** Format bar on phones, pinned under the header. Scrolls sideways when it doesn't fit. */
-export function MobileFormatBar({ editor, barRef, onLink }: { editor: Editor; barRef: RefObject<HTMLDivElement>; onLink: () => void }) {
+export function MobileFormatBar({ editor, barRef, onLink, onPhoto }: { editor: Editor; barRef: RefObject<HTMLDivElement | null>; onLink: () => void; onPhoto: () => void }) {
   const roving = useRovingToolbar(barRef, editor);
   const blocks = canStyleBlocks(editor);
   const centred = isCentred(editor);
@@ -422,6 +425,9 @@ export function MobileFormatBar({ editor, barRef, onLink }: { editor: Editor; ba
         <FormatButton label="Section divider" onClick={() => editor.chain().focus().setHorizontalRule().run()} className="fmt-divider">⁂</FormatButton>
         <FormatButton label="Link" active={editor.isActive('link')} onClick={onLink}>
           <LinkIcon size={18} />
+        </FormatButton>
+        <FormatButton label="Add photo" onClick={onPhoto} className="add-photo">
+          <ImageIcon size={18} />
         </FormatButton>
       </div>
     </div>

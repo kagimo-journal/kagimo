@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
 
@@ -208,10 +209,54 @@ func (s *Server) handleDeleteEntry(w http.ResponseWriter, r *http.Request) error
 
 // --- blobs ---
 
-// handleUploadBlob refuses every upload: Kagimo stores text only. Photos already stored can
-// still be downloaded and deleted.
+// handleUploadBlob stores an encrypted image blob. Query parameters: id (uuid v4),
+// entryId (optional uuid v4), nonce (base64url, 12 bytes). Body: raw ciphertext (≤ maxBlobBody).
 func (s *Server) handleUploadBlob(w http.ResponseWriter, r *http.Request) error {
-	return errf(http.StatusGone, "photos_unsupported", "photos can no longer be stored; Kagimo keeps text only")
+	q := r.URL.Query()
+	id, err := parseUUIDv4("id", q.Get("id"))
+	if err != nil {
+		return err
+	}
+	var entryID string
+	if raw := q.Get("entryId"); raw != "" {
+		entryID, err = parseUUIDv4("entryId", raw)
+		if err != nil {
+			return err
+		}
+	}
+	nonce, err := decodeB64URL(q.Get("nonce"))
+	if err != nil || len(nonce) != 12 {
+		return badRequest("nonce must be 12 bytes, base64url")
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxBlobBody)
+	data, err := io.ReadAll(r.Body)
+	if err != nil {
+		var mbe *http.MaxBytesError
+		if errors.As(err, &mbe) {
+			return errf(http.StatusRequestEntityTooLarge, "too_large", "image exceeds maximum size")
+		}
+		return badRequest("could not read request body")
+	}
+	if len(data) == 0 {
+		return badRequest("request body required")
+	}
+	u := caller(r).user
+	b := &store.Blob{
+		ID:        id,
+		UserID:    u.ID,
+		EntryID:   entryID,
+		Nonce:     nonce,
+		Data:      data,
+		Size:      int64(len(data)),
+		CreatedAt: s.cfg.Now(),
+	}
+	if err := s.store.CreateBlob(r.Context(), b, s.storageLimit(u)); err != nil {
+		if errors.Is(err, store.ErrConflict) {
+			return errf(http.StatusConflict, "blob_exists", "a blob with this id already exists")
+		}
+		return s.quotaErr(r.Context(), u, err)
+	}
+	return writeJSON(w, http.StatusOK, map[string]any{"id": b.ID, "size": b.Size})
 }
 
 func (s *Server) handleGetBlob(w http.ResponseWriter, r *http.Request) error {
